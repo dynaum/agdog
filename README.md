@@ -117,7 +117,7 @@ By default the table shows only your agents; press `a` to also show the `unassig
    `AGENT_ID=render-batch ./my-worker`. **Linux only.** macOS refuses to expose
    another process's environment, even a child of the reading process, so the
    tag is invisible there and attribution falls through to the signature below.
-2. Command-line signatures (`comfyui`, `kohya`, `ollama`, `vllm`, `claude`, ...).
+2. Command-line signatures (`comfyui`, `kohya`, `ollama`, `vllm`, `laya`, `claude`, ...).
 3. Process-tree ancestry, so child workers inherit their parent's agent.
 
 **Classification** watches utilization and hold-time to label each agent `working`, `idle`, `stuck` (memory held with no activity), `runaway` (pegged and sustained), or `crashed`.

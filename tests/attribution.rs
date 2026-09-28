@@ -110,3 +110,61 @@ fn windows_claude_process_is_a_coding_root() {
     assert_eq!(kind, AgentKind::Coding);
     assert_eq!(tool, "claude");
 }
+
+#[test]
+fn laya_console_script_is_an_infer_root() {
+    // Laya ships as a console script, so a venv run execs python with the
+    // script as an argument: the program name is `Python`, not `laya`.
+    let s = proc(
+        100,
+        1,
+        "Python",
+        "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python .venv/bin/laya --predict --batch tickets.txt",
+    );
+    let (kind, tool) = agent_root(&s, None).unwrap();
+    assert_eq!(kind, AgentKind::Infer);
+    assert_eq!(tool, "laya");
+}
+
+#[test]
+fn laya_module_and_server_forms_are_infer_roots() {
+    let m = proc(101, 1, "python3.14", "python3.14 -m laya.serve --port 8080");
+    assert_eq!(agent_root(&m, None).unwrap().1, "laya");
+
+    let srv = proc(102, 1, "python3.14", "python3.14 /venv/bin/laya-serve");
+    assert_eq!(agent_root(&srv, None).unwrap().1, "laya");
+
+    assert_eq!(cli_signature("laya-serve").unwrap().0, AgentKind::Infer);
+    assert_eq!(cli_signature("laya-mcp-server.exe").unwrap().1, "laya");
+}
+
+#[test]
+fn a_path_containing_laya_is_not_a_laya_root() {
+    // The workspace directory is `~/dev/layla`, and plenty of paths contain the
+    // substring. Only an argument whose own basename is the script counts.
+    let s = proc(
+        103,
+        1,
+        "python3.14",
+        "python3.14 /Users/x/dev/layla/test.py",
+    );
+    assert!(agent_root(&s, None).is_none());
+
+    let t = proc(104, 1, "python3.14", "python3.14 /opt/layafoo/run.py");
+    assert!(agent_root(&t, None).is_none());
+}
+
+#[test]
+fn framework_python_is_not_treated_as_a_gui_app() {
+    // A Homebrew or python.org interpreter lives inside `Python.app`, so the
+    // `.app/Contents/` GUI-app rule matched it and sent every python-launched
+    // agent to `unassigned` on macOS.
+    let s = proc(
+        105,
+        1,
+        "Python",
+        "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python main.py --comfyui",
+    );
+    assert!(!is_excluded(&s));
+    assert_eq!(agent_root(&s, None).unwrap().0, AgentKind::Render);
+}

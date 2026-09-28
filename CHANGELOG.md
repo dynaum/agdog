@@ -4,6 +4,22 @@ All notable changes to agdog are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and versions follow
 [SemVer](https://semver.org/).
 
+## [0.5.1] - 2026-09-27
+
+### Added
+- **Laya is a recognized agent.** The local decision model ships as console
+  scripts (`laya`, `laya-serve`, `laya-mcp-server`), so a venv run execs python
+  with the script as an argument and the program name is `python`. Matching a
+  bare `laya` substring would catch any path containing it, so an argument's own
+  basename must be the script, or the command must be `-m laya`.
+
+### Fixed
+- **A framework Python interpreter is no longer mistaken for a GUI app.** The
+  `.app/Contents/` rule that excludes Electron and `.app` bundles also matched
+  `.../Python.app/Contents/MacOS/Python`, which is where Homebrew and python.org
+  interpreters live. Every python-launched agent (Laya, ComfyUI, kohya) fell into
+  `unassigned` on macOS. `Python.app` is now exempt.
+
 ## [0.5.0] - 2026-07-18
 
 Windows becomes a real platform, and the remaining silent-failure paths are

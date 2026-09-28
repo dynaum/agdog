@@ -23,15 +23,48 @@ pub fn cli_signature(exe: &str) -> Option<(AgentKind, &'static str)> {
         "ollama" => Some((AgentKind::Infer, "ollama")),
         "vllm" => Some((AgentKind::Infer, "vllm")),
         "llama-server" | "llama-cli" => Some((AgentKind::Infer, "llama.cpp")),
+        "laya" | "laya-serve" | "laya-mcp-server" => Some((AgentKind::Infer, "laya")),
         _ => None,
     }
 }
 
+/// True when a python command line launches Laya, the local decision model.
+///
+/// Laya ships as console scripts (`laya`, `laya-serve`, `laya-mcp-server`), so a
+/// venv run shows up as `python .venv/bin/laya ...` and the program name is
+/// `python`. Matching a bare `laya` substring would catch any path that happens
+/// to contain it, so each argument's own basename must be the script, or the
+/// command must be `-m laya`.
+fn launches_laya(cmd: &str) -> bool {
+    let mut args = cmd.split_whitespace().peekable();
+    while let Some(arg) = args.next() {
+        if arg == "-m" {
+            return args
+                .peek()
+                .is_some_and(|m| *m == "laya" || m.starts_with("laya."));
+        }
+        let base = arg.rsplit(['/', '\\']).next().unwrap_or(arg);
+        let base = base.strip_suffix(".exe").unwrap_or(base);
+        if matches!(base, "laya" | "laya-serve" | "laya-mcp-server") {
+            return true;
+        }
+    }
+    false
+}
+
 /// True for processes that must never be an agent root: GUI-app helper
 /// processes (Electron / `.app` bundles) and macOS system services.
+///
+/// One bundle is exempt. A framework Python interpreter lives at
+/// `.../Python.app/Contents/MacOS/Python`, so Homebrew and python.org builds
+/// carry `.app/Contents/` in every command line. Excluding those sent every
+/// python-launched agent (Laya, ComfyUI, kohya) to `unassigned` on macOS.
 pub fn is_excluded(sample: &ResourceSample) -> bool {
     let c = &sample.cmd;
-    c.contains(".app/Contents/") || c.contains("/System/Library/")
+    if c.contains("/System/Library/") {
+        return true;
+    }
+    c.contains(".app/Contents/") && !c.contains("/Python.app/Contents/")
 }
 
 /// If this process is the root of an agent, return its `(kind, tool)`.
@@ -65,6 +98,9 @@ pub fn agent_root(sample: &ResourceSample, env_tag: Option<&str>) -> Option<(Age
         }
         if cmd.contains("kohya") || cmd.contains("train_network") {
             return Some((AgentKind::Train, "kohya".to_string()));
+        }
+        if launches_laya(&sample.cmd) {
+            return Some((AgentKind::Infer, "laya".to_string()));
         }
     }
 
