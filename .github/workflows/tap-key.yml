@@ -1,0 +1,65 @@
+name: tap key
+
+# Does TAP_DEPLOY_KEY actually open the tap?
+#
+# GitHub never reveals a secret's value, so a public key pasted by mistake, a
+# passphrase-protected key, a truncated paste and a correct key all look
+# identical from outside. Without this the answer arrives during a release,
+# which is the one moment nobody wants to be finding out.
+#
+# Nothing is pushed and nothing is built. It authenticates and lists refs.
+#
+# Run it after storing the key, after rotating it, and before a release you
+# care about:
+#   gh workflow run tap-key.yml --repo dynaum/agdog && gh run watch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The deploy key must open the tap
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TAP_DEPLOY_KEY}" ]; then
+            echo "::error::TAP_DEPLOY_KEY is not set. The release will skip the formula push."
+            exit 1
+          fi
+
+          key="$(mktemp)"
+          # A key without a trailing newline is a common paste error and ssh
+          # rejects it with a message that names neither cause nor fix.
+          printf '%s\n' "${TAP_DEPLOY_KEY}" > "$key"
+          chmod 600 "$key"
+          trap 'rm -f "$key"' EXIT
+
+          if ! head -1 "$key" | grep -q "BEGIN .*PRIVATE KEY"; then
+            echo "::error::The secret is not a private key. The public half belongs on the tap as a deploy key; the private half belongs here."
+            exit 1
+          fi
+          if grep -q "ENCRYPTED" "$key"; then
+            echo "::error::The key is password-protected. The release job cannot use it."
+            exit 1
+          fi
+
+          url="git@github.com:dynaum/homebrew-tap.git"
+          echo "checking $url"
+
+          export GIT_SSH_COMMAND="ssh -i $key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -F /dev/null"
+          if ! git ls-remote "$url" >/dev/null 2>&1; then
+            echo "::error::The key did not open $url. Check it is the private half of a deploy key registered on the tap, with write access."
+            exit 1
+          fi
+
+          # Read access is not the thing being tested. A read-only deploy key
+          # lists refs happily and fails at push time, during a release.
+          echo "the key opens the tap. Confirm it has write access:"
+          echo "  gh api repos/dynaum/homebrew-tap/keys --jq '.[] | \"\(.title) read_only=\(.read_only)\"'"

@@ -83,7 +83,85 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: (cd dist && sha256sum agdog-* > SHA256SUMS)
+      # Published as a draft. The tap job below makes it public, and only after
+      # the formula is serving this tag, so a failed tap push means nothing
+      # shipped rather than something shipped pointing at the previous version.
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           generate_release_notes: true
+          draft: true
+
+  # The formula lives in another repository, so a release used to leave the tap
+  # untouched until somebody bumped it by hand. The skip is silent: the release
+  # ships, `brew install` keeps handing out the previous version, and nothing
+  # looks broken. 0.5.1 was bumped by hand on launch day, and a launch post
+  # nearly sent people to 0.5.0.
+  tap:
+    name: Update the Homebrew tap
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # A missing key makes the push a no-op, and a silent no-op is the whole
+      # failure this job exists to prevent. Fail before touching anything.
+      - name: The deploy key must be present
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAP_DEPLOY_KEY}" ]; then
+            echo "::error::TAP_DEPLOY_KEY is not set, so the formula cannot be pushed."
+            echo "::error::Run the 'tap key' workflow for the full diagnosis."
+            exit 1
+          fi
+
+      - name: Regenerate the formula and push it
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          # A key without a trailing newline is a common paste error, and ssh
+          # rejects it with a message naming neither the cause nor the fix.
+          printf '%s\n' "${TAP_DEPLOY_KEY}" > "$key"
+          chmod 600 "$key"
+          trap 'rm -f "$key"' EXIT
+          export GIT_SSH_COMMAND="ssh -i $key -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -F /dev/null"
+
+          git clone git@github.com:dynaum/homebrew-tap.git tap
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # The tap owns the formula template, so running its own script here
+          # keeps one source of truth and the two repos cannot drift apart.
+          ./update-formula.sh "${TAG#v}"
+
+          if git diff --quiet; then
+            echo "formula already serves ${TAG}, nothing to push"
+            exit 0
+          fi
+          git commit -am "agdog ${TAG#v}"
+          git push
+
+      # The push can succeed and still leave the tap wrong: a read-only key, or
+      # a formula naming this tag over stale checksums. This reads the tap back
+      # and checks it, while the release is still a draft.
+      - name: The tap must serve this tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/verify-tap.sh "${GITHUB_REF_NAME}"
+
+  publish:
+    name: Publish the release
+    needs: tap
+    runs-on: ubuntu-latest
+    steps:
+      - name: Undraft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false
