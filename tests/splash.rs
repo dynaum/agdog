@@ -144,7 +144,10 @@ fn http_get_returns_none_quickly_on_closed_port() {
         .expect("local_addr")
         .port();
     let start = Instant::now();
-    assert!(http_get(port, "/metrics", Duration::from_secs(2)).is_none());
+    // Use the timeout `probe` really uses (300 ms): on Windows a TCP connect to a
+    // closed loopback port is retried until the connect timeout instead of being
+    // refused at once, so the bound is the timeout, not an instant refusal.
+    assert!(http_get(port, "/metrics", Duration::from_millis(300)).is_none());
     assert!(
         start.elapsed() < Duration::from_secs(1),
         "took {:?}",
