@@ -15,10 +15,12 @@ jobs:
       matrix:
         include:
           # Both macOS targets build on Apple Silicon runners; the Intel binary
-          # cross-compiles (macos-13 Intel runners are retired/backlogged).
-          - os: macos-14
+          # cross-compiles. macos-latest, not a pinned image: macos-13 and then
+          # macos-14 were retired, and a retired label cancels the job with no
+          # steps run ("configuration ... is not supported").
+          - os: macos-latest
             target: aarch64-apple-darwin
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
           # Built on 22.04, not ubuntu-latest: the runner's glibc becomes the
           # binary's minimum. 24.04 would set a 2.39 floor and exclude Debian
