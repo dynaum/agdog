@@ -75,7 +75,7 @@ pub fn local_model_lines(s: &SplashStats) -> Vec<String> {
             s.prefill_tps,
             s.ttft_p50_ms as f64 / 1e3
         ),
-        format!("requests {} active · {} waiting", s.active, s.waiting),
+        format!("requests {} active · {} waiting", s.in_flight(), s.waiting),
         format!(
             "memory experts {:.1}G · kv {:.1}G · fixed {:.1}G",
             s.experts_bytes as f64 / 1e9,

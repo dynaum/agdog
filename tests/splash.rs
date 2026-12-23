@@ -59,6 +59,27 @@ fn busy_reflects_work() {
 }
 
 #[test]
+fn in_flight_uses_max_of_active_and_scheduler_work() {
+    // splash_frontend_active reads 0 while the engine decodes: in_flight must not.
+    let stats = SplashStats {
+        decoding: 1,
+        ..Default::default()
+    };
+    assert_eq!(stats.in_flight(), 1);
+
+    // Active wins when it is larger.
+    let stats = SplashStats {
+        active: 3,
+        decoding: 1,
+        ..Default::default()
+    };
+    assert_eq!(stats.in_flight(), 3);
+
+    // A quiet server reports nothing in flight.
+    assert_eq!(SplashStats::default().in_flight(), 0);
+}
+
+#[test]
 fn apply_metrics_matches_labels_in_any_order() {
     let mut stats = SplashStats::default();
     apply_metrics(

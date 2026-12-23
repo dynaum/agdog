@@ -99,6 +99,11 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 /// `YYYY-MM-DDTHH:MM:SS[.fraction]Z`. None for any other form (offsets other
 /// than Z, missing parts, out-of-range fields).
 pub fn parse_utc_timestamp(s: &str) -> Option<SystemTime> {
+    // This function slices by byte index: any multi-byte character would panic,
+    // and a panic kills the monitor. Reject non-ASCII up front.
+    if !s.is_ascii() {
+        return None;
+    }
     let b = s.as_bytes();
     // Exactly 4-2-2 'T' 2:2:2, a trailing 'Z', nothing else.
     if b.len() < 20

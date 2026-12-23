@@ -30,6 +30,12 @@ impl SplashStats {
     pub fn busy(&self) -> bool {
         self.decoding + self.prefilling + self.active > 0
     }
+
+    /// Requests the server is actually serving: `max(active, decoding + prefilling)`.
+    /// `splash_frontend_active` can read 0 while the engine is still decoding.
+    pub fn in_flight(&self) -> u32 {
+        self.active.max(self.decoding + self.prefilling)
+    }
 }
 
 /// Fill the metrics fields from Prometheus text. Unknown lines, comments and

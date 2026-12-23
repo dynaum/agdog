@@ -375,7 +375,10 @@ impl App {
             a.gpu_pct = if stats.busy() { busy_gpu } else { 0.0 };
             a.task = format!(
                 "{} · {} active · {} waiting · {:.0} tok/s",
-                srv.model, stats.active, stats.waiting, stats.decode_tps
+                srv.model,
+                stats.in_flight(),
+                stats.waiting,
+                stats.decode_tps
             );
             a.local_model = Some(stats);
         }

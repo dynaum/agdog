@@ -163,6 +163,27 @@ fn parse_utc_timestamp_canonical_forms_and_rejections() {
 }
 
 #[test]
+fn parse_utc_timestamp_returns_none_for_non_ascii_input() {
+    // These would slice inside a multi-byte character and panic without an
+    // ASCII check up front.
+    assert_eq!(
+        parse_utc_timestamp("2026-12-20T19:47:3é.000Z"),
+        None,
+        "2-byte char in the seconds field"
+    );
+    assert_eq!(
+        parse_utc_timestamp("2026-12-20T19:47:34.4é9Z"),
+        None,
+        "2-byte char in the fraction"
+    );
+    assert_eq!(
+        parse_utc_timestamp("éééééééééééééééééééééé"),
+        None,
+        "all multi-byte"
+    );
+}
+
+#[test]
 fn last_entry_time_ignores_lines_without_a_timestamp() {
     let dir = scratch_dir("entry-time");
     let path = dir.join("t.jsonl");
