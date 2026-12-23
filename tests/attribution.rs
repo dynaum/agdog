@@ -1,4 +1,4 @@
-use agdog::attribute::{agent_root, cli_signature, is_excluded};
+use agdog::attribute::{agent_root, cli_signature, is_excluded, splash_server};
 use agdog::model::{AgentKind, ResourceSample};
 
 fn proc(pid: u32, ppid: u32, exe: &str, cmd: &str) -> ResourceSample {
@@ -167,4 +167,67 @@ fn framework_python_is_not_treated_as_a_gui_app() {
     );
     assert!(!is_excluded(&s));
     assert_eq!(agent_root(&s, None).unwrap().0, AgentKind::Render);
+}
+
+const SPLASH_WRAPPER: &str = "/opt/homebrew/Cellar/splash/1.9.1/libexec/python/bin/python3 -u -P -m server.server /Users/me/Library/Application Support/Splash/models/.selections/8d3d --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --binary /opt/homebrew/Cellar/splash/1.9.1/libexec/engine/splash --port 8000 --serve-record /Users/me/Library/Application Support/Splash/runtime/serve-8000.json --max-context=131072 --max-cache-disk=0";
+
+const SPLASH_ENGINE: &str = "/opt/homebrew/Cellar/splash/1.9.1/libexec/engine/splash serve-native /Users/me/Library/Application Support/Splash/models/.resolved/8b00 131072 auto 0";
+
+#[test]
+fn splash_wrapper_is_an_infer_root() {
+    let s = proc(300, 1, "python3", SPLASH_WRAPPER);
+    let (kind, tool) = agent_root(&s, None).unwrap();
+    assert_eq!(kind, AgentKind::Infer);
+    assert_eq!(tool, "splash:Qwen4-35B-A3B");
+}
+
+#[test]
+fn splash_server_parses_model_and_default_port() {
+    let s = proc(300, 1, "python3", SPLASH_WRAPPER);
+    let srv = splash_server(&s.cmd).unwrap();
+    assert_eq!(srv.model, "Qwen4-35B-A3B");
+    assert_eq!(srv.port, 8000);
+}
+
+#[test]
+fn splash_port_equals_form_and_missing_port() {
+    let base = "python3 -u -P -m server.server /opt/splash/models --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --binary /opt/homebrew/Cellar/splash/1.9.1/libexec/engine/splash";
+    let eq = splash_server(&format!("{base} --port=8123")).unwrap();
+    assert_eq!(eq.port, 8123);
+    assert_eq!(splash_server(base).unwrap().port, 8000);
+}
+
+#[test]
+fn splash_model_suffix_rules() {
+    // Only "-GGUF" and "-MLX..." suffixes are stripped; "-4bit" stays.
+    let m = splash_server(
+        "python3 -m server.server /opt/splash --model mlx-community/Qwen3.6-35B-A3B-4bit",
+    )
+    .unwrap();
+    assert_eq!(m.model, "Qwen3.6-35B-A3B-4bit");
+    let mlx = splash_server(
+        "python3 -m server.server /opt/splash --model mlx-community/Qwen3.6-35B-A3B-MLX-4bit",
+    )
+    .unwrap();
+    assert_eq!(mlx.model, "Qwen3.6-35B-A3B");
+}
+
+#[test]
+fn splash_engine_is_not_a_root() {
+    // The engine folds under the wrapper through the parent walk in
+    // app::find_root, so `splash` must not be a root on its own.
+    let s = proc(301, 300, "splash", SPLASH_ENGINE);
+    assert!(agent_root(&s, None).is_none());
+}
+
+#[test]
+fn server_server_without_splash_is_not_a_root() {
+    let s = proc(
+        302,
+        1,
+        "python3",
+        "python3 -u -P -m server.server --model x/y --port 8000",
+    );
+    assert!(splash_server(&s.cmd).is_none());
+    assert!(agent_root(&s, None).is_none());
 }
