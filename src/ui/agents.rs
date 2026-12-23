@@ -1,7 +1,7 @@
 //! Grouped agents table.
 
 use crate::app::{App, SortKey};
-use crate::model::AgentState;
+use crate::model::{Agent, AgentState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -34,6 +34,24 @@ fn bar(frac: f32, width: usize) -> String {
 /// A CPU cell: a bar relative to the busiest agent, plus the raw percentage.
 fn cpu_cell(cpu: f32, max: f32) -> String {
     format!("{} {:>3.0}%", bar(cpu / max, 8), cpu)
+}
+
+/// GPU utilization cell: "–" when the backend has no per-process GPU numbers.
+pub fn gpu_cell(a: &Agent) -> String {
+    if !a.gpu_known {
+        "–".to_string()
+    } else {
+        format!("{:.0}", a.gpu_pct)
+    }
+}
+
+/// VRAM cell: "–" when the backend has no per-process GPU numbers.
+pub fn vram_cell(a: &Agent) -> String {
+    if !a.gpu_known {
+        "–".to_string()
+    } else {
+        format!("{:.1}G", a.vram_bytes as f64 / 1e9)
+    }
 }
 
 /// Render the agents table into `area`, highlighting the selected row.
@@ -100,8 +118,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             Row::new(vec![
                 Cell::from(a.id.clone()),
                 Cell::from(lower(a.kind)),
-                Cell::from(format!("{:.0}", a.gpu_pct)),
-                Cell::from(format!("{:.1}G", a.vram_bytes as f64 / 1e9)),
+                Cell::from(gpu_cell(a)),
+                Cell::from(vram_cell(a)),
                 Cell::from(cpu_cell(a.cpu_pct, max_cpu)),
                 Cell::from(format!("{:.1}G", a.mem_bytes as f64 / 1e9)),
                 Cell::from(format!("${:.2}", a.cost_usd)),

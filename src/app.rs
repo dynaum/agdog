@@ -124,6 +124,8 @@ pub struct App {
     pub interval: u64,
     /// GPU cost rate in dollars per hour (from `--gpu-hourly`).
     pub rate_per_hour: f64,
+    /// True when the GPU backend reports per-process GPU/VRAM numbers.
+    pub gpu_per_pid: bool,
     gpu: Box<dyn GpuCollector>,
     system: SystemCollector,
     /// Event broadcaster; None in tests and until `run` starts it.
@@ -133,6 +135,8 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
+        let gpu = default_gpu_collector();
+        let gpu_per_pid = gpu.per_pid_supported();
         Self {
             agents: Vec::new(),
             all_agents: Vec::new(),
@@ -150,7 +154,8 @@ impl App {
             cpu_history: Vec::new(),
             interval: 1,
             rate_per_hour: 0.0,
-            gpu: default_gpu_collector(),
+            gpu_per_pid,
+            gpu,
             system: SystemCollector::new(),
             server: None,
             tick_count: 0,
@@ -261,6 +266,9 @@ impl App {
         if crate::demo::enabled() {
             let prev = std::mem::take(&mut self.all_agents);
             self.all_agents = crate::demo::demo_agents(self.tick_count, &prev);
+            for a in &mut self.all_agents {
+                a.gpu_known = true;
+            }
             self.summary = summarize(
                 &self.all_agents,
                 crate::demo::DEMO_CPU,
@@ -300,6 +308,9 @@ impl App {
         let prev = std::mem::take(&mut self.all_agents);
         self.all_agents = build_agents(&samples, &prev, self.interval, self.rate_per_hour);
         self.attach_subagents();
+        for a in &mut self.all_agents {
+            a.gpu_known = self.gpu_per_pid;
+        }
         self.summary = summarize(
             &self.all_agents,
             self.system.total_cpu_pct(),
@@ -689,26 +700,28 @@ pub fn dump_agents() -> Result<()> {
     std::thread::sleep(Duration::from_millis(500));
     app.tick();
     println!(
-        "{:<26} {:<7} {:<8} {:>4} {:>6} {:>8}  task",
-        "AGENT", "KIND", "STATE", "PROC", "CPU%", "MEM"
+        "{:<26} {:<7} {:<8} {:>4} {:>5} {:>6} {:>8}  task",
+        "AGENT", "KIND", "STATE", "PROC", "GPU%", "CPU%", "MEM"
     );
     for a in &app.all_agents {
         println!(
-            "{:<26} {:<7} {:<8} {:>4} {:>5.0}% {:>7.1}G  {}",
+            "{:<26} {:<7} {:<8} {:>4} {:>5} {:>5.0}% {:>7.1}G  {}",
             a.id,
             format!("{:?}", a.kind).to_lowercase(),
             format!("{:?}", a.state).to_lowercase(),
             a.pids.len(),
+            crate::ui::agents::gpu_cell(a),
             a.cpu_pct,
             a.mem_bytes as f64 / 1e9,
             a.task.chars().take(60).collect::<String>(),
         );
         for s in &a.subagents {
             println!(
-                "  ↳ {:<22} {:<7} {:<8} {:>4} {:>5} {:>7}  [{}]",
+                "  ↳ {:<22} {:<7} {:<8} {:>4} {:>5} {:>5} {:>7}  [{}]",
                 s.name,
                 "sub",
                 format!("{:?}", s.state).to_lowercase(),
+                "",
                 "",
                 "",
                 "",

@@ -162,6 +162,7 @@ fn make(
         mem_bytes: mem,
         gpu_pct: gpu,
         vram_bytes: vram,
+        gpu_known: true,
         cost_usd: cost,
         since_secs: 3600,
         task: task.to_string(),

@@ -90,6 +90,10 @@ pub struct Agent {
     pub mem_bytes: u64,
     pub gpu_pct: f32,
     pub vram_bytes: u64,
+    /// True when `gpu_pct` and `vram_bytes` are measured for this agent. False means
+    /// unknown (rendered as "–"), as on macOS where no per-process GPU API exists.
+    #[serde(default)]
+    pub gpu_known: bool,
     pub cost_usd: f64,
     pub since_secs: u64,
     pub task: String,
