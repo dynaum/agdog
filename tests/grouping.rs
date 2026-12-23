@@ -1,5 +1,5 @@
-use agdog::app::build_agents;
-use agdog::model::{AgentKind, ResourceSample};
+use agdog::app::{build_agents, build_agents_with};
+use agdog::model::{Activity, AgentKind, AgentState, ResourceSample};
 
 fn proc(pid: u32, ppid: u32, exe: &str, cmd: &str, cpu: f32, rss: u64) -> ResourceSample {
     ResourceSample {
@@ -111,4 +111,37 @@ fn gui_and_system_processes_never_become_agents() {
     let agents = build_agents(&samples, &[], 1, 0.0);
     assert!(agents.iter().all(|a| a.id != "claude"));
     assert!(agents.iter().any(|a| a.id == "unassigned"));
+}
+
+#[test]
+fn activity_active_makes_a_zero_cpu_root_working() {
+    let samples = vec![proc(100, 1, "claude", "claude", 0.0, 1_000_000_000)];
+    let agents = build_agents_with(&samples, &[], 1, 0.0, &|_| Activity::Active);
+    let claude = agents
+        .iter()
+        .find(|a| a.id == "claude")
+        .expect("claude agent");
+    assert_eq!(claude.state, AgentState::Working);
+}
+
+#[test]
+fn activity_quiet_makes_a_zero_cpu_root_idle() {
+    let samples = vec![proc(100, 1, "claude", "claude", 0.0, 1_000_000_000)];
+    let agents = build_agents_with(&samples, &[], 1, 0.0, &|_| Activity::Quiet);
+    let claude = agents
+        .iter()
+        .find(|a| a.id == "claude")
+        .expect("claude agent");
+    assert_eq!(claude.state, AgentState::Idle);
+}
+
+#[test]
+fn build_agents_without_hint_keeps_the_old_result() {
+    let samples = vec![proc(100, 1, "claude", "claude", 0.0, 1_000_000_000)];
+    let agents = build_agents(&samples, &[], 1, 0.0);
+    let claude = agents
+        .iter()
+        .find(|a| a.id == "claude")
+        .expect("claude agent");
+    assert_eq!(claude.state, AgentState::Idle);
 }
