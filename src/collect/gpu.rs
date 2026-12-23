@@ -19,6 +19,12 @@ pub struct GpuSample {
 pub trait GpuCollector {
     fn sample(&mut self) -> Vec<GpuSample>;
     fn name(&self) -> &str;
+
+    /// True when this backend fills `GpuSample::per_pid` with real per-process numbers.
+    /// When false, a 0 in per-process GPU means "unknown", not "idle".
+    fn per_pid_supported(&self) -> bool {
+        false
+    }
 }
 
 /// Backend used when no real GPU is readable: reports nothing at all.
@@ -77,6 +83,11 @@ mod tests {
         let mut g = NoGpu;
         assert!(g.sample().is_empty());
         assert_eq!(g.name(), "none");
+    }
+
+    #[test]
+    fn no_gpu_does_not_support_per_pid() {
+        assert!(!NoGpu.per_pid_supported());
     }
 
     #[test]

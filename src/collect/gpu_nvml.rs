@@ -67,6 +67,10 @@ impl GpuCollector for NvmlGpu {
     fn name(&self) -> &str {
         "nvml"
     }
+
+    fn per_pid_supported(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
