@@ -2,6 +2,7 @@
 //! README GIF, and a first run on a machine with no agents. Enabled with
 //! `AGDOG_DEMO=1`; that env var also forces the mock GPU backend (see `gpu.rs`).
 
+use crate::collect::splash::SplashStats;
 use crate::model::{Agent, AgentKind, AgentState, SubAgent, SubSource};
 
 /// System totals shown in the summary strip while in demo mode.
@@ -125,6 +126,36 @@ pub fn demo_agents(tick: u64, prev: &[Agent]) -> Vec<Agent> {
             vec![],
         ),
     ];
+
+    // A Splash model server, carrying live local-model numbers.
+    let mut splash = make(
+        "splash:Qwen4-35B-A3B",
+        AgentKind::Infer,
+        AgentState::Working,
+        jitter(45.0, 7),
+        22_000_000_000,
+        jitter(80.0, 8),
+        20_600_000_000,
+        0.0,
+        5150,
+        "Qwen4-35B-A3B · 1 active · 0 waiting · 46 tok/s",
+        vec![],
+    );
+    splash.local_model = Some(SplashStats {
+        decode_tps: 46.0,
+        prefill_tps: 1200.0,
+        ttft_p50_ms: 1800.0,
+        active: 1,
+        decoding: 1,
+        experts_bytes: 15_200_000_000,
+        kv_bytes: 900_000_000,
+        fixed_bytes: 5_400_000_000,
+        memory_pressure: "normal".into(),
+        thermal_state: "nominal".into(),
+        max_context: 131072,
+        ..Default::default()
+    });
+    agents.push(splash);
 
     // Carry the GPU-util sparkline history across ticks.
     for a in &mut agents {

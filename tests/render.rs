@@ -1,4 +1,5 @@
 use agdog::app::App;
+use agdog::demo;
 use agdog::model::Agent;
 use agdog::ui;
 use ratatui::Terminal;
@@ -43,4 +44,29 @@ fn gpu_and_vram_cells_show_measured_numbers_when_gpu_known() {
     };
     assert_eq!(ui::agents::gpu_cell(&a), "42");
     assert_eq!(ui::agents::vram_cell(&a), "3.2G");
+}
+
+#[test]
+fn local_model_lines_show_demo_stats() {
+    let agents = demo::demo_agents(0, &[]);
+    let stats = agents
+        .iter()
+        .find(|a| a.id == "splash:Qwen4-35B-A3B")
+        .and_then(|a| a.local_model.clone())
+        .expect("demo splash agent with local_model");
+    let joined = ui::detail::local_model_lines(&stats).join("\n");
+    assert!(joined.contains("decode 46 tok/s"), "{}", joined);
+    assert!(joined.contains("1 active"), "{}", joined);
+    assert!(joined.contains("experts 15.2G"), "{}", joined);
+    assert!(joined.contains("context 131072"), "{}", joined);
+}
+
+#[test]
+fn demo_agents_include_splash_with_local_model() {
+    let agents = demo::demo_agents(0, &[]);
+    let a = agents
+        .iter()
+        .find(|a| a.id == "splash:Qwen4-35B-A3B")
+        .expect("splash demo agent");
+    assert!(a.local_model.is_some());
 }
