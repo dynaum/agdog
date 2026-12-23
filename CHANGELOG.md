@@ -24,8 +24,10 @@ All notable changes to agdog are documented here. The format is based on
 ### Fixed
 - **Working / idle was wrong for coding sessions.** API-bound sessions sit
   near 0% CPU whether working or waiting. A session now counts as working
-  while its transcript was written in the last 30 seconds, or while its
-  processes use CPU. A Splash server is working while it decodes, prefills
+  while the newest entry in its transcript is under 30 seconds old, or while
+  its processes use CPU. Entry timestamps are read from the transcript's
+  last 64 KiB; the file's modified time is not used, because Claude Code
+  rewrites metadata lines in idle transcripts every 30 to 60 seconds. A Splash server is working while it decodes, prefills
   or serves a request, and idle (never `stuck`) while it keeps its model loaded.
 - **The GPU column no longer shows a false 0 on macOS.** Apple Silicon has no
   per-process GPU API, so per-agent GPU and VRAM render as `–`. Backends now

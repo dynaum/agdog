@@ -126,7 +126,7 @@ By default the table shows only your agents; press `a` to also show the `unassig
 
 CPU and GPU numbers miss two common cases, so agdog also reads outside evidence:
 
-- **Coding sessions are API-bound.** A Claude Code session sits near 0% CPU whether it is working or waiting for you. agdog counts a session as working while its transcript in `~/.claude/projects` was written in the last 30 seconds, or while its processes use CPU (a long tool run).
+- **Coding sessions are API-bound.** A Claude Code session sits near 0% CPU whether it is working or waiting for you. agdog counts a session as working while the newest entry in its transcript (`~/.claude/projects`) is under 30 seconds old, or while its processes use CPU (a long tool run). It reads entry timestamps, not the file's modified time: Claude Code rewrites metadata lines in idle transcripts every 30 to 60 seconds.
 - **Local model servers idle between requests.** For a Splash server agdog asks the server itself: working while it decodes, prefills or holds a request, idle otherwise, never `stuck` for keeping its model loaded.
 
 **Cost** for a Claude Code session is the session's own `totalCostUSD`, read from the tail of its transcript. Other agents keep the GPU-time estimate from `--gpu-hourly`. A session pointed at a local model through Claude Code still reports Claude Code's own estimate, which prices tokens as if they went to the API.
