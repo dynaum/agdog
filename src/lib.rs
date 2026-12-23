@@ -9,6 +9,7 @@ pub mod classify;
 pub mod collect;
 pub mod demo;
 pub mod model;
+pub mod session;
 pub mod socket;
 pub mod subagent;
 pub mod ui;

@@ -1,5 +1,5 @@
-use agdog::classify::classify;
-use agdog::model::{Agent, AgentState};
+use agdog::classify::{classify, classify_with};
+use agdog::model::{Activity, Agent, AgentState};
 
 /// A live agent with one pid and otherwise-default metrics.
 fn agent() -> Agent {
@@ -73,4 +73,55 @@ fn idle_when_quiet_and_no_memory() {
         ..agent()
     };
     assert_eq!(classify(None, &a, 120), AgentState::Idle);
+}
+
+#[test]
+fn active_with_no_util_is_working() {
+    let a = Agent {
+        cpu_pct: 0.0,
+        gpu_pct: 0.0,
+        ..agent()
+    };
+    assert_eq!(
+        classify_with(None, &a, 10, Activity::Active),
+        AgentState::Working
+    );
+}
+
+#[test]
+fn quiet_with_held_memory_is_idle_not_stuck() {
+    let a = Agent {
+        cpu_pct: 0.0,
+        gpu_pct: 0.0,
+        vram_bytes: 2_000_000_000,
+        ..agent()
+    };
+    assert_eq!(
+        classify_with(None, &a, 600, Activity::Quiet),
+        AgentState::Idle
+    );
+}
+
+#[test]
+fn quiet_with_cpu_evidence_is_working() {
+    let a = Agent {
+        cpu_pct: 40.0,
+        ..agent()
+    };
+    assert_eq!(
+        classify_with(None, &a, 10, Activity::Quiet),
+        AgentState::Working
+    );
+}
+
+#[test]
+fn active_with_no_pids_is_crashed() {
+    let a = Agent {
+        pids: vec![],
+        ..Default::default()
+    };
+    assert_eq!(
+        classify_with(None, &a, 10, Activity::Active),
+        AgentState::Crashed
+    );
 }

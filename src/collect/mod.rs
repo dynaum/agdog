@@ -2,6 +2,7 @@
 
 pub mod gpu;
 pub mod gpu_mock;
+pub mod splash;
 pub mod system;
 
 // GPU backends are chosen by target OS at build time, so the default binary

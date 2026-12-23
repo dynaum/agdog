@@ -52,6 +52,67 @@ fn launches_laya(cmd: &str) -> bool {
     false
 }
 
+/// A Splash model server found from its python wrapper's command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplashServer {
+    /// Short model name: repo name after the last '/', minus a "-GGUF" / "-MLX..." suffix
+    /// and minus any ":variant". "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M" -> "Qwen4-35B-A3B".
+    pub model: String,
+    /// HTTP port from `--port N` or `--port=N`; 8000 (Splash's default) when absent.
+    pub port: u16,
+}
+
+/// Short model name: the part after the last '/', minus any ":variant" and
+/// minus a "-GGUF" or "-MLX..." suffix.
+fn short_model(model: &str) -> &str {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    let name = name.split(':').next().unwrap_or(name);
+    let name = name.strip_suffix("-GGUF").unwrap_or(name);
+    match name.find("-MLX") {
+        Some(i) => &name[..i],
+        None => name,
+    }
+}
+
+/// Some when `cmd` is a Splash server wrapper: it contains `-m server.server`
+/// and the lowercase command contains "splash". None otherwise (also None when
+/// `--model` is absent, since there is no model to attribute).
+///
+/// Splash's install paths contain spaces ("Application Support"), so `--model`
+/// and `--port` are scanned as tokens; argument positions are not assumed.
+pub fn splash_server(cmd: &str) -> Option<SplashServer> {
+    if !cmd.to_lowercase().contains("splash") {
+        return None;
+    }
+    let mut args = cmd.split_whitespace().peekable();
+    let mut wrapper = false;
+    let mut model = None;
+    let mut port = None;
+    while let Some(arg) = args.next() {
+        if arg == "-m" && args.peek().is_some_and(|m| *m == "server.server") {
+            wrapper = true;
+        }
+        if let Some(m) = arg.strip_prefix("--model=") {
+            model = Some(m.to_string());
+        } else if arg == "--model" {
+            model = args.next().map(str::to_string);
+        }
+        if let Some(p) = arg.strip_prefix("--port=") {
+            port = p.parse().ok();
+        } else if arg == "--port" {
+            port = args.next().and_then(|p| p.parse().ok());
+        }
+    }
+    if !wrapper {
+        return None;
+    }
+    let model = model?;
+    Some(SplashServer {
+        model: short_model(&model).to_string(),
+        port: port.unwrap_or(8000),
+    })
+}
+
 /// True for processes that must never be an agent root: GUI-app helper
 /// processes (Electron / `.app` bundles) and macOS system services.
 ///
@@ -101,6 +162,9 @@ pub fn agent_root(sample: &ResourceSample, env_tag: Option<&str>) -> Option<(Age
         }
         if launches_laya(&sample.cmd) {
             return Some((AgentKind::Infer, "laya".to_string()));
+        }
+        if let Some(s) = splash_server(&sample.cmd) {
+            return Some((AgentKind::Infer, format!("splash:{}", s.model)));
         }
     }
 

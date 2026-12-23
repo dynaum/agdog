@@ -90,6 +90,10 @@ pub struct Agent {
     pub mem_bytes: u64,
     pub gpu_pct: f32,
     pub vram_bytes: u64,
+    /// True when `gpu_pct` and `vram_bytes` are measured for this agent. False means
+    /// unknown (rendered as "–"), as on macOS where no per-process GPU API exists.
+    #[serde(default)]
+    pub gpu_known: bool,
     pub cost_usd: f64,
     pub since_secs: u64,
     pub task: String,
@@ -99,6 +103,22 @@ pub struct Agent {
     pub subagents: Vec<SubAgent>,
     /// Recent GPU-util samples for the sparkline (oldest first).
     pub history: Vec<f32>,
+    /// Live numbers of a local model server (Splash), when this agent is one and its probe answered.
+    #[serde(skip)]
+    pub local_model: Option<crate::collect::splash::SplashStats>,
+}
+
+/// Evidence of activity that CPU/GPU numbers cannot show (API-bound sessions, a model
+/// server between requests).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Activity {
+    /// No outside evidence: classify from CPU/GPU alone (the old behavior).
+    #[default]
+    Unknown,
+    /// The agent is working (fresh transcript, or a model server decoding/prefilling).
+    Active,
+    /// The agent is reachable and doing nothing (stale transcript, server with no requests).
+    Quiet,
 }
 
 /// The kind of lifecycle event emitted over the socket.

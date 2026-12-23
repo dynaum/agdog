@@ -26,14 +26,14 @@ const MAX_SLUG: usize = 200;
 /// resolved to its transcript.
 ///
 /// The result is always ASCII, which lets callers slice it by byte safely.
-fn slug(cwd: &str) -> String {
+pub(crate) fn slug(cwd: &str) -> String {
     cwd.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect()
 }
 
 /// The Claude projects dir for a working directory, if it exists.
-fn transcript_dir(cwd: &str) -> Option<PathBuf> {
+pub(crate) fn transcript_dir(cwd: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let projects = PathBuf::from(home).join(".claude").join("projects");
     let slug = slug(cwd);

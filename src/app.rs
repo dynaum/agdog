@@ -1,13 +1,16 @@
 //! Application state and the tick/event loop.
 
-use crate::attribute::agent_root;
-use crate::classify::classify;
+use crate::attribute::{agent_root, splash_server};
+use crate::classify::classify_with;
 use crate::collect::gpu::{GpuCollector, GpuSample, default_gpu_collector};
+use crate::collect::splash::{SplashStats, probe as probe_splash};
 use crate::collect::system::SystemCollector;
 use crate::model::{
-    Agent, AgentKind, AgentState, Event, EventKind, ResourceSample, SubAgent, SubSource,
+    Activity, Agent, AgentKind, AgentState, Event, EventKind, ResourceSample, SubAgent, SubSource,
 };
+use crate::session::{newest_jsonl_mtime, session_active, session_cost_usd};
 use crate::socket::{EventServer, socket_path};
+use crate::subagent::transcript_dir;
 use crate::ui;
 use anyhow::Result;
 use crossterm::event::{self, Event as CEvent, KeyCode, KeyEventKind, KeyModifiers};
@@ -20,7 +23,7 @@ use ratatui::backend::CrosstermBackend;
 use std::collections::{HashMap, HashSet};
 use std::io::stdout;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Aggregate counts and totals shown in the summary strip.
 #[derive(Debug, Clone, Default)]
@@ -124,6 +127,11 @@ pub struct App {
     pub interval: u64,
     /// GPU cost rate in dollars per hour (from `--gpu-hourly`).
     pub rate_per_hour: f64,
+    /// True when the GPU backend reports per-process GPU/VRAM numbers.
+    pub gpu_per_pid: bool,
+    /// Last session cost read per cwd, with the newest transcript mtime it was
+    /// read at; re-read only when that mtime changes.
+    cost_cache: HashMap<String, (SystemTime, f64)>,
     gpu: Box<dyn GpuCollector>,
     system: SystemCollector,
     /// Event broadcaster; None in tests and until `run` starts it.
@@ -133,6 +141,8 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
+        let gpu = default_gpu_collector();
+        let gpu_per_pid = gpu.per_pid_supported();
         Self {
             agents: Vec::new(),
             all_agents: Vec::new(),
@@ -150,7 +160,9 @@ impl App {
             cpu_history: Vec::new(),
             interval: 1,
             rate_per_hour: 0.0,
-            gpu: default_gpu_collector(),
+            gpu_per_pid,
+            cost_cache: HashMap::new(),
+            gpu,
             system: SystemCollector::new(),
             server: None,
             tick_count: 0,
@@ -261,6 +273,9 @@ impl App {
         if crate::demo::enabled() {
             let prev = std::mem::take(&mut self.all_agents);
             self.all_agents = crate::demo::demo_agents(self.tick_count, &prev);
+            for a in &mut self.all_agents {
+                a.gpu_known = true;
+            }
             self.summary = summarize(
                 &self.all_agents,
                 crate::demo::DEMO_CPU,
@@ -297,9 +312,98 @@ impl App {
             }
         }
 
+        // Probe each distinct Splash port once per tick, not once per agent.
+        let mut splash_stats: HashMap<u16, SplashStats> = HashMap::new();
+        let mut probed: HashSet<u16> = HashSet::new();
+        for s in &samples {
+            if let Some(srv) = splash_server(&s.cmd)
+                && probed.insert(srv.port)
+                && let Some(stats) = probe_splash(srv.port)
+            {
+                splash_stats.insert(srv.port, stats);
+            }
+        }
+
+        // Outside evidence of activity: a busy (or idle) model server, or a
+        // fresh transcript for a coding session.
+        let activity = |a: &Agent| -> Activity {
+            if let Some(srv) = splash_server(&a.task) {
+                return match splash_stats.get(&srv.port) {
+                    Some(stats) if stats.busy() => Activity::Active,
+                    Some(_) => Activity::Quiet,
+                    None => Activity::Unknown,
+                };
+            }
+            if a.kind == AgentKind::Coding {
+                if let Some(cwd) = &a.cwd {
+                    return if session_active(cwd, SystemTime::now()) {
+                        Activity::Active
+                    } else {
+                        Activity::Quiet
+                    };
+                }
+            }
+            Activity::Unknown
+        };
+
         let prev = std::mem::take(&mut self.all_agents);
-        self.all_agents = build_agents(&samples, &prev, self.interval, self.rate_per_hour);
+        self.all_agents = build_agents_with(
+            &samples,
+            &prev,
+            self.interval,
+            self.rate_per_hour,
+            &activity,
+        );
         self.attach_subagents();
+        for a in &mut self.all_agents {
+            a.gpu_known = self.gpu_per_pid;
+        }
+        // Splash agents: real server numbers; GPU util is the highest reading
+        // of this tick's samples while the server is busy.
+        let busy_gpu = gpu_samples
+            .iter()
+            .map(|g| g.util_pct)
+            .fold(0.0f32, f32::max);
+        for a in &mut self.all_agents {
+            let Some(srv) = splash_server(&a.task) else {
+                continue;
+            };
+            let Some(stats) = splash_stats.get(&srv.port).cloned() else {
+                continue;
+            };
+            a.gpu_known = true;
+            a.gpu_pct = if stats.busy() { busy_gpu } else { 0.0 };
+            a.task = format!(
+                "{} · {} active · {} waiting · {:.0} tok/s",
+                srv.model,
+                stats.in_flight(),
+                stats.waiting,
+                stats.decode_tps
+            );
+            a.local_model = Some(stats);
+        }
+        // Session cost from the newest transcript, re-read only when it changed.
+        for a in &mut self.all_agents {
+            if a.kind != AgentKind::Coding {
+                continue;
+            }
+            let Some(cwd) = a.cwd.clone() else {
+                continue;
+            };
+            let Some(mtime) = transcript_dir(&cwd).and_then(|dir| newest_jsonl_mtime(&dir)) else {
+                continue;
+            };
+            let stale = match self.cost_cache.get(&cwd) {
+                Some((cached, _)) => *cached != mtime,
+                None => true,
+            };
+            if stale && let Some(cost) = session_cost_usd(&cwd) {
+                self.cost_cache.insert(cwd.clone(), (mtime, cost));
+            }
+            if let Some((_, cost)) = self.cost_cache.get(&cwd) {
+                a.cost_usd = *cost;
+            }
+        }
         self.summary = summarize(
             &self.all_agents,
             self.system.total_cpu_pct(),
@@ -422,6 +526,20 @@ pub fn build_agents(
     tick_secs: u64,
     rate_per_hour: f64,
 ) -> Vec<Agent> {
+    build_agents_with(samples, prev, tick_secs, rate_per_hour, &|_| {
+        Activity::Unknown
+    })
+}
+
+/// `build_agents` with an outside `activity` hint per agent, fed to
+/// [`classify_with`] instead of the CPU/GPU-only default.
+pub fn build_agents_with(
+    samples: &[ResourceSample],
+    prev: &[Agent],
+    tick_secs: u64,
+    rate_per_hour: f64,
+    activity: &dyn Fn(&Agent) -> Activity,
+) -> Vec<Agent> {
     let by_pid: HashMap<u32, ResourceSample> = samples.iter().map(|s| (s.pid, s.clone())).collect();
     let prev_by_id: HashMap<&str, &Agent> = prev.iter().map(|a| (a.id.as_str(), a)).collect();
 
@@ -484,7 +602,7 @@ pub fn build_agents(
         .map(|mut a| {
             let prev_agent = prev_by_id.get(a.id.as_str()).copied();
             let held = prev_agent.map(|p| p.since_secs).unwrap_or(0);
-            let new_state = classify(prev_agent, &a, held);
+            let new_state = classify_with(prev_agent, &a, held, activity(&a));
             a.since_secs = match prev_agent {
                 Some(p) if p.state == new_state => p.since_secs + tick_secs,
                 _ => 0,
@@ -689,26 +807,28 @@ pub fn dump_agents() -> Result<()> {
     std::thread::sleep(Duration::from_millis(500));
     app.tick();
     println!(
-        "{:<26} {:<7} {:<8} {:>4} {:>6} {:>8}  task",
-        "AGENT", "KIND", "STATE", "PROC", "CPU%", "MEM"
+        "{:<26} {:<7} {:<8} {:>4} {:>5} {:>6} {:>8}  task",
+        "AGENT", "KIND", "STATE", "PROC", "GPU%", "CPU%", "MEM"
     );
     for a in &app.all_agents {
         println!(
-            "{:<26} {:<7} {:<8} {:>4} {:>5.0}% {:>7.1}G  {}",
+            "{:<26} {:<7} {:<8} {:>4} {:>5} {:>5.0}% {:>7.1}G  {}",
             a.id,
             format!("{:?}", a.kind).to_lowercase(),
             format!("{:?}", a.state).to_lowercase(),
             a.pids.len(),
+            crate::ui::agents::gpu_cell(a),
             a.cpu_pct,
             a.mem_bytes as f64 / 1e9,
             a.task.chars().take(60).collect::<String>(),
         );
         for s in &a.subagents {
             println!(
-                "  ↳ {:<22} {:<7} {:<8} {:>4} {:>5} {:>7}  [{}]",
+                "  ↳ {:<22} {:<7} {:<8} {:>4} {:>5} {:>5} {:>7}  [{}]",
                 s.name,
                 "sub",
                 format!("{:?}", s.state).to_lowercase(),
+                "",
                 "",
                 "",
                 "",

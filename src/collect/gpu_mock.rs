@@ -51,6 +51,10 @@ impl GpuCollector for MockGpu {
     fn name(&self) -> &str {
         "mock"
     }
+
+    fn per_pid_supported(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -66,6 +70,11 @@ mod tests {
             assert!(s.mem_used <= s.mem_total, "mem_used exceeds mem_total");
             assert!((0.0..=100.0).contains(&s.util_pct));
         }
+    }
+
+    #[test]
+    fn per_pid_supported_is_true() {
+        assert!(MockGpu::new().per_pid_supported());
     }
 
     #[test]
