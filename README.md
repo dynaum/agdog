@@ -79,7 +79,7 @@ agdog
 
 That's it. agdog detects your machine and shows **real numbers automatically**, no flags, no sudo:
 
-- **Mac** — live GPU utilization and unified memory via IOKit.
+- **Mac** — live device GPU utilization and unified memory via IOKit. Per-agent GPU shows `–` (unknown), not a false 0.
 - **Linux / Windows with an NVIDIA GPU** — per-process VRAM and utilization via NVML.
 - **Windows (any GPU)** — VRAM via DXGI and utilization via PDH counters.
 - **Anywhere else** — a mock GPU keeps the view alive so the tool still runs.
@@ -117,10 +117,21 @@ By default the table shows only your agents; press `a` to also show the `unassig
    `AGENT_ID=render-batch ./my-worker`. **Linux only.** macOS refuses to expose
    another process's environment, even a child of the reading process, so the
    tag is invisible there and attribution falls through to the signature below.
-2. Command-line signatures (`comfyui`, `kohya`, `ollama`, `vllm`, `laya`, `claude`, ...).
+2. Command-line signatures (`comfyui`, `kohya`, `ollama`, `vllm`, `laya`, `splash`, `claude`, ...).
+   A [Splash](https://github.com/incoai/splash) model server shows as one row per model,
+   `splash:Qwen4-35B-A3B`: its python wrapper is the agent and the `splash` engine folds under it.
 3. Process-tree ancestry, so child workers inherit their parent's agent.
 
 **Classification** watches utilization and hold-time to label each agent `working`, `idle`, `stuck` (memory held with no activity), `runaway` (pegged and sustained), or `crashed`.
+
+CPU and GPU numbers miss two common cases, so agdog also reads outside evidence:
+
+- **Coding sessions are API-bound.** A Claude Code session sits near 0% CPU whether it is working or waiting for you. agdog counts a session as working while its transcript in `~/.claude/projects` was written in the last 30 seconds, or while its processes use CPU (a long tool run).
+- **Local model servers idle between requests.** For a Splash server agdog asks the server itself: working while it decodes, prefills or holds a request, idle otherwise, never `stuck` for keeping its model loaded.
+
+**Cost** for a Claude Code session is the session's own `totalCostUSD`, read from the tail of its transcript. Other agents keep the GPU-time estimate from `--gpu-hourly`. A session pointed at a local model through Claude Code still reports Claude Code's own estimate, which prices tokens as if they went to the API.
+
+**Local model servers.** agdog reads a Splash server's `/status` and `/metrics` over `127.0.0.1` only, with a 300 ms timeout, and shows decode and prefill speed, queue depth, time to first token, expert / KV / fixed memory, memory pressure and thermal state in the detail pane. This is the only network traffic agdog makes, and it never leaves the machine.
 
 **Subagents** nest under their parent agent (a `SUB` count on the parent, indented `↳` rows). agdog finds them three ways: child agent *processes* via the tree, Claude Code Task sidechains read from the session transcript (`isSidechain`), and agents that report their subagents over the socket.
 
@@ -136,7 +147,7 @@ $ agdog watch
 
 | Backend       | Selected on         | What you get |
 |---------------|---------------------|--------------|
-| Apple Silicon | macOS (auto)        | GPU utilization via IOKit `ioreg` + unified memory via sysinfo. No sudo. |
+| Apple Silicon | macOS (auto)        | Device GPU utilization via IOKit `ioreg` + unified memory via sysinfo. No sudo. macOS has no per-process GPU API, so the agents table shows `–` instead of a GPU number it cannot know, except for Splash rows, which show device utilization while the server is busy. |
 | NVIDIA        | Linux / Windows (auto) | Per-process VRAM and utilization via NVML (runtime driver load). |
 | DXGI + PDH    | Windows (auto)      | Per-adapter VRAM via DXGI and utilization via PDH counters (any GPU). |
 | None          | fallback            | No GPU panel. Shown when no real backend initializes. |

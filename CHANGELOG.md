@@ -4,6 +4,38 @@ All notable changes to agdog are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and versions follow
 [SemVer](https://semver.org/).
 
+## [0.6.0] - 2026-12-23
+
+### Added
+- **Splash model servers are recognized.** A Splash server shows as one Infer
+  row per model, such as `splash:Qwen4-35B-A3B`. The python wrapper
+  (`-m server.server`) is the agent and its `splash` engine process folds
+  under it, so one server is one row.
+- **Local model detail pane.** agdog reads a Splash server's `/status` and
+  `/metrics` over 127.0.0.1 (300 ms timeout, hand-written HTTP, no new crate)
+  and shows decode and prefill tok/s, active and waiting requests, time to
+  first token, expert / KV / fixed memory, memory pressure, thermal state and
+  context size. The row's TASK reads `Qwen4-35B-A3B · 1 active · 0 waiting · 46 tok/s`.
+- **Real session cost for Claude Code.** The COST column shows the session's
+  own `totalCostUSD` from the last `cost-state` line of its transcript (read
+  from the final 256 KiB, re-read only when the transcript changes).
+- **Demo mode includes a Splash agent**, so screenshots show the new pane.
+
+### Fixed
+- **Working / idle was wrong for coding sessions.** API-bound sessions sit
+  near 0% CPU whether working or waiting. A session now counts as working
+  while its transcript was written in the last 30 seconds, or while its
+  processes use CPU. A Splash server is working while it decodes, prefills
+  or serves a request, and idle (never `stuck`) while it keeps its model loaded.
+- **The GPU column no longer shows a false 0 on macOS.** Apple Silicon has no
+  per-process GPU API, so per-agent GPU and VRAM render as `–`. Backends now
+  report whether their per-process numbers are real (`NVML` yes; macOS,
+  DXGI/PDH and none, no). `agdog agents` gains a GPU% column with the same rule.
+
+### Changed
+- agdog may now make loopback HTTP requests to local model servers it has
+  detected. It still makes no external network calls.
+
 ## [0.5.1] - 2026-09-27
 
 ### Added
